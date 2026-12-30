@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-ssr/
+
+# Deployment
+.vercel/
+
+# Logs & local env
+*.log
+*.local
+.env
+.env.*
+
+# Test coverage
+coverage/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+
+.vercel
