@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Brain,
@@ -20,11 +20,13 @@ import {
 import type { AuditReport, TraceStep } from '../types/trace.ts';
 
 interface ExecutionDagProps {
+  traceId: string;
   steps: TraceStep[];
   report: AuditReport;
   selectedStepId: string;
   playheadIndex: number;
   isPlaying: boolean;
+  fitSignal?: number;
   onSelectStep: (stepId: string, syncPlayhead?: boolean) => void;
   onTogglePlay: () => void;
   onStepBack: () => void;
@@ -32,11 +34,13 @@ interface ExecutionDagProps {
   onResetReplay: () => void;
 }
 
-const NODE_W = 224;
+const NODE_W = 220;
 const NODE_H = 82;
-const COL_GAP = 64;
-const ROW_GAP = 36;
-const PAD = 56;
+const COL_GAP = 54;
+const ROW_GAP = 32;
+const PAD = 48;
+const MIN_ZOOM = 0.25;
+const MAX_ZOOM = 1.8;
 
 interface LayoutNode {
   step: TraceStep;
@@ -78,7 +82,6 @@ function computeDagLayout(steps: TraceStep[]): {
     return d;
   };
 
-  // Group into topological columns
   const cols = new Map<number, TraceStep[]>();
   let maxCol = 0;
   for (const s of steps) {
@@ -89,7 +92,6 @@ function computeDagLayout(steps: TraceStep[]): {
     cols.set(col, list);
   }
 
-  // Keep linear graphs compact and readable by wrapping if > 6 columns and single-lane
   const maxLaneSize = Math.max(...Array.from(cols.values()).map((c) => c.length));
   const shouldWrap = maxLaneSize === 1 && steps.length >= 7;
 
@@ -97,14 +99,13 @@ function computeDagLayout(steps: TraceStep[]): {
   const nodeById = new Map<string, LayoutNode>();
 
   if (shouldWrap) {
-    const perRow = 4;
+    const perRow = 3;
     steps.forEach((step, idx) => {
       const row = Math.floor(idx / perRow);
       const posInRow = idx % perRow;
-      // Serpentine order keeps consecutive nodes right next to each other
       const col = row % 2 === 0 ? posInRow : perRow - 1 - posInRow;
       const x = PAD + col * (NODE_W + COL_GAP);
-      const y = PAD + row * (NODE_H + ROW_GAP + 28);
+      const y = PAD + row * (NODE_H + ROW_GAP + 22);
       const node = { step, x, y, col, row };
       nodes.push(node);
       nodeById.set(step.id, node);
@@ -139,7 +140,7 @@ function computeDagLayout(steps: TraceStep[]): {
   }
 
   const width = Math.max(...nodes.map((n) => n.x + NODE_W)) + PAD;
-  const height = Math.max(...nodes.map((n) => n.y + NODE_H)) + PAD + 64;
+  const height = Math.max(...nodes.map((n) => n.y + NODE_H)) + PAD + 48;
 
   return { nodes, edges, width, height };
 }
@@ -159,7 +160,7 @@ function getRailColor(type: TraceStep['type'], hasCritical: boolean, hasLoop: bo
     case 'error':
       return '#F43F5E';
     default:
-      return '#71717A';
+      return '#94A3B8';
   }
 }
 
@@ -167,22 +168,21 @@ function StepIcon({ type }: { type: TraceStep['type'] }) {
   const cls = 'h-3 w-3 shrink-0';
   switch (type) {
     case 'thought':
-      return <Brain className={`${cls} text-zinc-400`} />;
+      return <Brain className={`${cls} text-zinc-400`} aria-hidden="true" />;
     case 'tool_call':
-      return <Wrench className={`${cls} text-cyan-400`} />;
+      return <Wrench className={`${cls} text-cyan-400`} aria-hidden="true" />;
     case 'tool_result':
-      return <Cpu className={`${cls} text-sky-400`} />;
+      return <Cpu className={`${cls} text-sky-400`} aria-hidden="true" />;
     case 'subagent':
-      return <GitFork className={`${cls} text-violet-400`} />;
+      return <GitFork className={`${cls} text-violet-400`} aria-hidden="true" />;
     case 'output':
-      return <MessageSquare className={`${cls} text-emerald-400`} />;
+      return <MessageSquare className={`${cls} text-emerald-400`} aria-hidden="true" />;
     case 'error':
-      return <XCircle className={`${cls} text-rose-400`} />;
+      return <XCircle className={`${cls} text-rose-400`} aria-hidden="true" />;
   }
 }
 
 function buildEdgePath(from: LayoutNode, to: LayoutNode): string {
-  // Same row forward (left -> right)
   if (Math.abs(from.y - to.y) < 12 && to.x > from.x) {
     const x1 = from.x + NODE_W;
     const y1 = from.y + NODE_H / 2;
@@ -190,7 +190,6 @@ function buildEdgePath(from: LayoutNode, to: LayoutNode): string {
     const y2 = to.y + NODE_H / 2;
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
-  // Same row backward (serpentine right -> left)
   if (Math.abs(from.y - to.y) < 12 && to.x < from.x) {
     const x1 = from.x;
     const y1 = from.y + NODE_H / 2;
@@ -198,7 +197,6 @@ function buildEdgePath(from: LayoutNode, to: LayoutNode): string {
     const y2 = to.y + NODE_H / 2;
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
-  // Serpentine drop down to next row
   if (to.y > from.y && Math.abs(from.x - to.x) < 12) {
     const x1 = from.x + NODE_W / 2;
     const y1 = from.y + NODE_H;
@@ -206,21 +204,22 @@ function buildEdgePath(from: LayoutNode, to: LayoutNode): string {
     const y2 = to.y;
     return `M ${x1} ${y1} L ${x2} ${y2}`;
   }
-  // General curved Bezier (parallel fan-out / fan-in)
   const x1 = from.x + NODE_W;
   const y1 = from.y + NODE_H / 2;
   const x2 = to.x;
   const y2 = to.y + NODE_H / 2;
-  const dx = Math.max(40, Math.abs(x2 - x1) * 0.5);
+  const dx = Math.max(36, Math.abs(x2 - x1) * 0.5);
   return `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
 }
 
 export function ExecutionDag({
+  traceId,
   steps,
   report,
   selectedStepId,
   playheadIndex,
   isPlaying,
+  fitSignal = 0,
   onSelectStep,
   onTogglePlay,
   onStepBack,
@@ -228,8 +227,8 @@ export function ExecutionDag({
   onResetReplay,
 }: ExecutionDagProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
-  const [zoom, setZoom] = useState(0.92);
-  const [pan, setPan] = useState({ x: 24, y: 20 });
+  const [zoom, setZoom] = useState(0.8);
+  const [pan, setPan] = useState({ x: 16, y: 36 });
   const dragState = useRef<{ active: boolean; startX: number; startY: number; origX: number; origY: number }>({
     active: false,
     startX: 0,
@@ -272,28 +271,55 @@ export function ExecutionDag({
     return set;
   }, [report.loopCycles]);
 
-  const handleFit = () => {
+  const fitToView = useCallback(() => {
     const el = containerRef.current;
-    if (!el) {
-      setZoom(0.9);
-      setPan({ x: 20, y: 20 });
-      return;
-    }
-    const cw = el.clientWidth;
-    const ch = el.clientHeight - 70;
-    const scale = Math.min(1.15, Math.max(0.45, Math.min(cw / layout.width, ch / layout.height) * 0.94));
-    setZoom(Number(scale.toFixed(2)));
+    if (!el || el.clientWidth === 0 || el.clientHeight === 0) return;
+
+    const topReserve = 46;
+    const bottomReserve = 62;
+    const sideReserve = 24;
+    const availW = Math.max(120, el.clientWidth - sideReserve * 2);
+    const availH = Math.max(120, el.clientHeight - topReserve - bottomReserve);
+
+    const scale = Math.min(
+      1.05,
+      Math.max(MIN_ZOOM, Math.min(availW / layout.width, availH / layout.height)),
+    );
+    const rounded = Number(scale.toFixed(2));
+    setZoom(rounded);
     setPan({
-      x: Math.max(12, Math.round((cw - layout.width * scale) / 2)),
-      y: Math.max(12, Math.round((ch - layout.height * scale) / 2)),
+      x: Math.round((el.clientWidth - layout.width * rounded) / 2),
+      y: Math.round(topReserve + (availH - layout.height * rounded) / 2),
     });
-  };
+  }, [layout.width, layout.height]);
+
+  // Auto-fit when trace changes, layout updates, or F shortcut pressed
+  useEffect(() => {
+    const raf = window.requestAnimationFrame(() => fitToView());
+    return () => window.cancelAnimationFrame(raf);
+  }, [traceId, fitToView, fitSignal]);
+
+  // Re-fit smoothly on container resize (pane toggle / viewport change)
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    let rafId = 0;
+    const observer = new ResizeObserver(() => {
+      window.cancelAnimationFrame(rafId);
+      rafId = window.requestAnimationFrame(() => fitToView());
+    });
+    observer.observe(el);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      observer.disconnect();
+    };
+  }, [fitToView]);
 
   const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
     if (e.ctrlKey || e.metaKey || Math.abs(e.deltaY) > 0) {
       e.preventDefault();
       const delta = e.deltaY > 0 ? -0.07 : 0.07;
-      setZoom((z) => Number(Math.max(0.4, Math.min(1.8, z + delta)).toFixed(2)));
+      setZoom((z) => Number(Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z + delta)).toFixed(2)));
     }
   };
 
@@ -330,26 +356,27 @@ export function ExecutionDag({
       onMouseUp={handleMouseUp}
       onMouseLeave={handleMouseUp}
       className="dag-grid relative h-full w-full cursor-grab overflow-hidden select-none active:cursor-grabbing"
+      aria-label="Execution DAG canvas"
     >
       {/* Legend Pill */}
       <div
         data-dag-controls="true"
-        className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-2 rounded-lg border border-[#232329] bg-[#121216]/90 px-2.5 py-1.5 text-[10px] text-zinc-400 backdrop-blur"
+        className="absolute left-3 top-3 z-20 flex flex-wrap items-center gap-x-2.5 gap-y-1 rounded-lg border border-[#232329] bg-[#121216]/90 px-2.5 py-1.5 text-[10px] text-zinc-300 backdrop-blur"
       >
-        <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-cyan-400" />
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span className="h-2 w-2 rounded-full bg-cyan-400" aria-hidden="true" />
           Tool/MCP
         </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-violet-400" />
+        <span className="hidden items-center gap-1 whitespace-nowrap sm:flex">
+          <span className="h-2 w-2 rounded-full bg-violet-400" aria-hidden="true" />
           Sub-Agent
         </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-emerald-400" />
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span className="h-2 w-2 rounded-full bg-emerald-400" aria-hidden="true" />
           Output
         </span>
-        <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-rose-500" />
+        <span className="flex items-center gap-1 whitespace-nowrap">
+          <span className="h-2 w-2 rounded-full bg-rose-500" aria-hidden="true" />
           Alert / Loop
         </span>
       </div>
@@ -357,36 +384,39 @@ export function ExecutionDag({
       {/* Floating Zoom Controls */}
       <div
         data-dag-controls="true"
-        className="absolute right-3 top-3 z-20 flex items-center gap-1 rounded-lg border border-[#232329] bg-[#121216]/90 p-1 backdrop-blur"
+        className="absolute right-3 top-3 z-20 flex items-center gap-0.5 rounded-lg border border-[#232329] bg-[#121216]/90 p-1 backdrop-blur"
       >
         <button
           type="button"
-          onClick={() => setZoom((z) => Number(Math.max(0.4, z - 0.1).toFixed(2)))}
-          className="rounded p-1 text-zinc-400 hover:bg-[#1E1E26] hover:text-zinc-100"
+          onClick={() => setZoom((z) => Number(Math.max(MIN_ZOOM, z - 0.1).toFixed(2)))}
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition hover:bg-[#1E1E26] hover:text-zinc-100"
           title="Zoom out"
+          aria-label="Zoom out DAG"
         >
-          <Minus className="h-3.5 w-3.5" />
+          <Minus className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
-        <span className="w-11 text-center font-mono-code text-[10.5px] text-zinc-300">
+        <span className="w-10 text-center font-mono-code text-[10.5px] text-zinc-200">
           {Math.round(zoom * 100)}%
         </span>
         <button
           type="button"
-          onClick={() => setZoom((z) => Number(Math.min(1.8, z + 0.1).toFixed(2)))}
-          className="rounded p-1 text-zinc-400 hover:bg-[#1E1E26] hover:text-zinc-100"
+          onClick={() => setZoom((z) => Number(Math.min(MAX_ZOOM, z + 0.1).toFixed(2)))}
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition hover:bg-[#1E1E26] hover:text-zinc-100"
           title="Zoom in"
+          aria-label="Zoom in DAG"
         >
-          <Plus className="h-3.5 w-3.5" />
+          <Plus className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <div className="mx-0.5 h-4 w-px bg-[#232329]" />
         <button
           type="button"
-          onClick={handleFit}
-          className="flex items-center gap-1 rounded px-1.5 py-1 text-[10px] font-medium text-zinc-300 hover:bg-[#1E1E26] hover:text-zinc-100"
-          title="Fit graph to canvas"
+          onClick={fitToView}
+          className="flex h-7 items-center gap-1 rounded px-2 text-[10px] font-medium text-zinc-200 transition hover:bg-[#1E1E26] hover:text-white"
+          title="Fit graph to canvas (shortcut: F)"
+          aria-label="Fit DAG to canvas"
         >
-          <Maximize2 className="h-3 w-3" />
-          Fit
+          <Maximize2 className="h-3 w-3" aria-hidden="true" />
+          <span>Fit</span>
         </button>
       </div>
 
@@ -405,6 +435,7 @@ export function ExecutionDag({
           width={layout.width}
           height={layout.height}
           className="pointer-events-none absolute inset-0 overflow-visible"
+          aria-hidden="true"
         >
           <defs>
             <marker
@@ -440,34 +471,67 @@ export function ExecutionDag({
             >
               <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#F43F5E" />
             </marker>
+            <marker
+              id="arrow-merge"
+              viewBox="0 0 10 10"
+              refX="8"
+              refY="5"
+              markerWidth="6"
+              markerHeight="6"
+              orient="auto-start-reverse"
+            >
+              <path d="M 0 1.5 L 8.5 5 L 0 8.5 z" fill="#10B981" />
+            </marker>
           </defs>
 
-          {/* Standard DAG Edges */}
+          {/* Standard DAG Edges + Routing Pulse */}
           {layout.edges.map((edge, idx) => {
             const visible = edge.to.step.index <= playheadIndex;
             const targetAlert = severityByStep.get(edge.to.step.id)?.critical;
+            const d = buildEdgePath(edge.from, edge.to);
             const stroke = !visible
-              ? '#27272F'
+              ? '#2A2A34'
               : targetAlert
                 ? '#F43F5E'
                 : edge.isMerge
                   ? '#10B981'
                   : '#38BDF8';
+            const pulseColor = targetAlert
+              ? '#FDA4AF'
+              : edge.isMerge
+                ? '#6EE7B7'
+                : '#A5F3FC';
             const marker = !visible
               ? 'url(#arrow-default)'
               : targetAlert
                 ? 'url(#arrow-rose)'
-                : 'url(#arrow-active)';
+                : edge.isMerge
+                  ? 'url(#arrow-merge)'
+                  : 'url(#arrow-active)';
             return (
-              <path
-                key={idx}
-                d={buildEdgePath(edge.from, edge.to)}
-                fill="none"
-                stroke={stroke}
-                strokeWidth={visible ? 1.8 : 1.2}
-                strokeOpacity={visible ? 0.72 : 0.45}
-                markerEnd={marker}
-              />
+              <g key={idx}>
+                <path
+                  d={d}
+                  fill="none"
+                  stroke={stroke}
+                  strokeWidth={visible ? 1.8 : 1.2}
+                  strokeOpacity={visible ? 0.65 : 0.45}
+                  markerEnd={marker}
+                />
+                {visible && (
+                  <path
+                    d={d}
+                    pathLength={100}
+                    fill="none"
+                    stroke={pulseColor}
+                    strokeWidth={2.6}
+                    strokeLinecap="round"
+                    strokeOpacity={0.9}
+                    className="animate-routing-pulse"
+                    style={{ animationDelay: `${(idx % 5) * 0.35}s` }}
+                  />
+                )}
+              </g>
             );
           })}
 
@@ -500,14 +564,14 @@ export function ExecutionDag({
                   markerEnd="url(#arrow-rose)"
                 />
                 <rect
-                  x={labelX - 58}
+                  x={labelX - 60}
                   y={labelY - 12}
-                  width={116}
+                  width={120}
                   height={18}
                   rx={9}
                   fill="#1F0D13"
                   stroke="#F43F5E"
-                  strokeOpacity={0.55}
+                  strokeOpacity={0.65}
                 />
                 <text
                   x={labelX}
@@ -542,6 +606,8 @@ export function ExecutionDag({
               type="button"
               data-dag-node="true"
               onClick={() => onSelectStep(step.id, true)}
+              aria-pressed={isSelected}
+              aria-label={`Step ${step.index + 1}: ${step.name}, ${step.latencyMs} milliseconds, ${step.tokens.total} tokens`}
               style={{
                 left: node.x,
                 top: node.y,
@@ -550,37 +616,37 @@ export function ExecutionDag({
               }}
               className={`absolute flex flex-col justify-between overflow-hidden rounded-lg border text-left transition-all duration-150 ${
                 isSelected
-                  ? 'border-cyan-400/80 bg-[#171B24] shadow-[0_0_0_1px_rgba(34,211,238,0.35),0_8px_24px_rgba(0,0,0,0.45)]'
+                  ? 'border-cyan-400/85 bg-[#171B24] shadow-[0_0_0_1px_rgba(34,211,238,0.35),0_8px_24px_rgba(0,0,0,0.45)]'
                   : alert?.critical
                     ? 'border-rose-500/45 bg-[#181216] hover:border-rose-400/70'
                     : inLoop
                       ? 'border-amber-500/40 bg-[#171512] hover:border-amber-400/70'
-                      : 'border-[#25252E] bg-[#121216] hover:border-[#3A3A47] hover:bg-[#17171E]'
-              } ${isReached ? 'opacity-100' : 'opacity-30'} ${
-                isPlayhead ? 'ring-1 ring-cyan-400/50' : ''
+                      : 'border-[#272731] bg-[#121216] hover:border-[#3A3A47] hover:bg-[#17171E]'
+              } ${isReached ? 'opacity-100' : 'opacity-35'} ${
+                isPlayhead ? 'ring-1 ring-cyan-400/55' : ''
               }`}
             >
-              {/* Colored left accent rail */}
               <div
                 style={{ backgroundColor: rail }}
                 className="absolute inset-y-0 left-0 w-1"
+                aria-hidden="true"
               />
 
               <div className="pl-3 pr-2.5 pt-2">
                 <div className="flex items-center justify-between gap-1.5">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-mono-code rounded bg-[#1E1E26] px-1 py-0.2 text-[9px] font-semibold text-zinc-400">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span className="font-mono-code rounded bg-[#1E1E26] px-1 py-px text-[10px] font-semibold text-zinc-300">
                       #{step.index + 1}
                     </span>
                     <StepIcon type={step.type} />
-                    <span className="truncate text-[9.5px] font-medium uppercase tracking-wide text-zinc-500">
+                    <span className="truncate text-[10px] font-medium uppercase tracking-wide text-zinc-400">
                       {step.type.replace('_', ' ')}
                     </span>
                   </div>
                   {alert?.critical ? (
-                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-400" />
+                    <ShieldAlert className="h-3.5 w-3.5 shrink-0 text-rose-400" aria-label="Security alert" />
                   ) : alert?.warning || inLoop ? (
-                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                    <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-400" aria-label="Warning or loop" />
                   ) : null}
                 </div>
                 <div className="mt-1 truncate font-mono-code text-[11px] font-semibold text-zinc-100">
@@ -588,15 +654,14 @@ export function ExecutionDag({
                 </div>
               </div>
 
-              {/* Latency bar + stats */}
               <div className="px-3 pb-2">
                 <div className="h-1 w-full overflow-hidden rounded-full bg-[#22222B]">
                   <div
                     style={{ width: `${latencyPct}%`, backgroundColor: rail }}
-                    className="h-full rounded-full opacity-80"
+                    className="h-full rounded-full opacity-85"
                   />
                 </div>
-                <div className="mt-1 flex items-center justify-between font-mono-code text-[9.5px] text-zinc-400">
+                <div className="mt-1 flex items-center justify-between font-mono-code text-[10px] text-zinc-300">
                   <span>{step.latencyMs}ms</span>
                   <span>{step.tokens.total.toLocaleString()} tok</span>
                 </div>
@@ -615,36 +680,45 @@ export function ExecutionDag({
           type="button"
           onClick={onResetReplay}
           title="Reset replay"
-          className="rounded p-1 text-zinc-400 transition hover:bg-[#1E1E26] hover:text-zinc-100"
+          aria-label="Reset replay to step 1"
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition hover:bg-[#1E1E26] hover:text-white"
         >
-          <RotateCcw className="h-3.5 w-3.5" />
+          <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={onStepBack}
           title="Step back (←)"
-          className="rounded p-1 text-zinc-400 transition hover:bg-[#1E1E26] hover:text-zinc-100"
+          aria-label="Step backward"
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition hover:bg-[#1E1E26] hover:text-white"
         >
-          <SkipBack className="h-3.5 w-3.5" />
+          <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <button
           type="button"
           onClick={onTogglePlay}
           title="Play / Pause (Space)"
+          aria-label={isPlaying ? 'Pause replay' : 'Play replay'}
+          aria-pressed={isPlaying}
           className="flex h-7 w-7 items-center justify-center rounded-full bg-cyan-500 text-[#0A0A0C] transition hover:bg-cyan-400"
         >
-          {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5 ml-0.5" />}
+          {isPlaying ? (
+            <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+          ) : (
+            <Play className="ml-0.5 h-3.5 w-3.5" aria-hidden="true" />
+          )}
         </button>
         <button
           type="button"
           onClick={onStepForward}
           title="Step forward (→)"
-          className="rounded p-1 text-zinc-400 transition hover:bg-[#1E1E26] hover:text-zinc-100"
+          aria-label="Step forward"
+          className="inline-flex h-7 w-7 items-center justify-center rounded text-zinc-300 transition hover:bg-[#1E1E26] hover:text-white"
         >
-          <SkipForward className="h-3.5 w-3.5" />
+          <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
         </button>
         <div className="mx-1 h-4 w-px bg-[#232329]" />
-        <span className="font-mono-code text-[11px] text-zinc-300">
+        <span className="whitespace-nowrap font-mono-code text-[11px] text-zinc-200" aria-live="polite">
           Step {playheadIndex + 1} / {steps.length}
         </span>
       </div>

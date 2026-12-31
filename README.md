@@ -100,4 +100,4 @@ npm run build       # Typecheck + production Vite bundle
 
 ## License
 
-[MIT](./LICENSE) © 2026 AgentTrace Contributors
+[MIT](./LICENSE) © 2026 vnxyz11

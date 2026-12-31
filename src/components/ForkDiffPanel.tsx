@@ -20,6 +20,7 @@ import type {
 } from '../types/trace.ts';
 import { computeTraceDiff, simulateForkedTrace } from '../engine/diff.ts';
 import { executeLiveFork } from '../engine/liveRunner.ts';
+import { Modal } from './Modal.tsx';
 
 interface ForkDiffPanelProps {
   trace: AgentTrace;
@@ -184,7 +185,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
         {/* Impact Summary */}
         <div className={`grid gap-2 ${wide ? 'grid-cols-4' : 'grid-cols-2'}`}>
           <div className="rounded-lg border border-[#232329] bg-[#0D0D11] p-2.5">
-            <div className="text-[9.5px] uppercase tracking-wider text-zinc-500">Health Score</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Health Score</div>
             <div className="mt-1 flex items-center gap-1.5 font-mono-code text-xs font-semibold">
               <span className="text-zinc-400">{diffResult.healthScoreBefore}</span>
               <ArrowRight className="h-3 w-3 text-zinc-600" />
@@ -195,7 +196,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
             </div>
           </div>
           <div className="rounded-lg border border-[#232329] bg-[#0D0D11] p-2.5">
-            <div className="text-[9.5px] uppercase tracking-wider text-zinc-500">Findings</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Findings</div>
             <div className="mt-1 flex items-center gap-1.5 font-mono-code text-xs font-semibold">
               <span className="text-emerald-300">
                 -{diffResult.findingsResolved.length} fixed
@@ -208,7 +209,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
             </div>
           </div>
           <div className="rounded-lg border border-[#232329] bg-[#0D0D11] p-2.5">
-            <div className="text-[9.5px] uppercase tracking-wider text-zinc-500">Token Delta</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Token Delta</div>
             <div
               className={`mt-1 font-mono-code text-xs font-semibold ${
                 diffResult.tokenDelta <= 0 ? 'text-emerald-300' : 'text-amber-300'
@@ -219,7 +220,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
             </div>
           </div>
           <div className="rounded-lg border border-[#232329] bg-[#0D0D11] p-2.5">
-            <div className="text-[9.5px] uppercase tracking-wider text-zinc-500">Latency Delta</div>
+            <div className="text-[10px] uppercase tracking-wider text-zinc-500">Latency Delta</div>
             <div
               className={`mt-1 font-mono-code text-xs font-semibold ${
                 diffResult.latencyDeltaMs <= 0 ? 'text-emerald-300' : 'text-amber-300'
@@ -261,7 +262,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
                   <span className="truncate font-mono-code font-semibold text-zinc-100">
                     #{sd.index + 1} {sd.name}
                   </span>
-                  <span className="shrink-0 rounded bg-black/30 px-1.5 py-0.5 font-mono-code text-[9.5px] uppercase">
+                  <span className="shrink-0 rounded bg-black/30 px-1.5 py-0.5 font-mono-code text-[10px] uppercase">
                     {sd.status}
                   </span>
                 </div>
@@ -370,35 +371,54 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
                   temperature: 0.2,
                 })
               }
-              className="rounded border border-violet-500/35 px-1.5 py-0.5 text-[9.5px] text-violet-200 hover:bg-violet-500/20"
+              className="rounded border border-violet-500/35 px-1.5 py-0.5 text-[10px] text-violet-200 hover:bg-violet-500/20"
             >
               Ollama Preset
             </button>
           </div>
-          <input
-            type="text"
-            value={byok.endpoint}
-            onChange={(e) => setByok((prev) => ({ ...prev, endpoint: e.target.value }))}
-            placeholder="https://api.openai.com/v1/chat/completions"
-            className="font-mono-code w-full rounded border border-[#2A2A33] bg-[#0A0A0C] px-2.5 py-1.5 text-[11px] text-zinc-200 focus:border-violet-400 focus:outline-none"
-          />
-          <div className="grid grid-cols-2 gap-2">
+          <div>
+            <label htmlFor="byok-endpoint" className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+              Endpoint URL
+            </label>
             <input
+              id="byok-endpoint"
               type="text"
-              value={byok.model}
-              onChange={(e) => setByok((prev) => ({ ...prev, model: e.target.value }))}
-              placeholder="model (e.g. gpt-4o-mini)"
-              className="font-mono-code w-full rounded border border-[#2A2A33] bg-[#0A0A0C] px-2.5 py-1.5 text-[11px] text-zinc-200 focus:border-violet-400 focus:outline-none"
-            />
-            <input
-              type="password"
-              value={byok.apiKey}
-              onChange={(e) => setByok((prev) => ({ ...prev, apiKey: e.target.value }))}
-              placeholder="API key (optional)"
+              value={byok.endpoint}
+              onChange={(e) => setByok((prev) => ({ ...prev, endpoint: e.target.value }))}
+              placeholder="https://api.openai.com/v1/chat/completions"
               className="font-mono-code w-full rounded border border-[#2A2A33] bg-[#0A0A0C] px-2.5 py-1.5 text-[11px] text-zinc-200 focus:border-violet-400 focus:outline-none"
             />
           </div>
-          <p className="text-[9.5px] text-zinc-500">
+          <div className="grid grid-cols-2 gap-2">
+            <div>
+              <label htmlFor="byok-model" className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+                Model
+              </label>
+              <input
+                id="byok-model"
+                type="text"
+                value={byok.model}
+                onChange={(e) => setByok((prev) => ({ ...prev, model: e.target.value }))}
+                placeholder="e.g. gpt-4o-mini"
+                className="font-mono-code w-full rounded border border-[#2A2A33] bg-[#0A0A0C] px-2.5 py-1.5 text-[11px] text-zinc-200 focus:border-violet-400 focus:outline-none"
+              />
+            </div>
+            <div>
+              <label htmlFor="byok-api-key" className="mb-1 block text-[10px] font-medium uppercase tracking-wider text-zinc-400">
+                API Key (optional)
+              </label>
+              <input
+                id="byok-api-key"
+                type="password"
+                autoComplete="off"
+                value={byok.apiKey}
+                onChange={(e) => setByok((prev) => ({ ...prev, apiKey: e.target.value }))}
+                placeholder="Bearer token"
+                className="font-mono-code w-full rounded border border-[#2A2A33] bg-[#0A0A0C] px-2.5 py-1.5 text-[11px] text-zinc-200 focus:border-violet-400 focus:outline-none"
+              />
+            </div>
+          </div>
+          <p className="text-[10px] text-zinc-500">
             Keys remain strictly in memory for this request and are never persisted or sent to any third party.
           </p>
         </div>
@@ -407,10 +427,11 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
       {/* Editable Input & Output */}
       <div className="space-y-2.5">
         <div>
-          <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <label htmlFor="fork-input-json" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Edit Input JSON
           </label>
           <textarea
+            id="fork-input-json"
             value={inputText}
             onChange={(e) => setInputText(e.target.value)}
             rows={5}
@@ -418,10 +439,11 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
           />
         </div>
         <div>
-          <label className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
+          <label htmlFor="fork-output-json" className="mb-1 block text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
             Edit Output JSON
           </label>
           <textarea
+            id="fork-output-json"
             value={outputText}
             onChange={(e) => setOutputText(e.target.value)}
             rows={6}
@@ -431,7 +453,10 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
       </div>
 
       {error && (
-        <div className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11px] text-rose-200">
+        <div
+          role="alert"
+          className="rounded-lg border border-rose-500/40 bg-rose-500/10 p-2.5 text-[11px] text-rose-200"
+        >
           {error}
         </div>
       )}
@@ -439,6 +464,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
       <button
         type="button"
         disabled={running}
+        aria-busy={running}
         onClick={handleRunFork}
         className="flex w-full items-center justify-center gap-2 rounded-lg bg-cyan-500 px-3 py-2 text-xs font-semibold text-[#0A0A0C] transition hover:bg-cyan-400 disabled:opacity-50"
       >
@@ -487,12 +513,17 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
       )}
 
       {/* Wide Side-by-Side Diff Modal */}
-      {wideModalOpen && diffResult && forkedTrace && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-6 backdrop-blur-sm">
-          <div className="flex max-h-[85vh] w-full max-w-5xl flex-col rounded-xl border border-[#2A2A33] bg-[#121216] shadow-2xl">
+      <Modal
+        open={Boolean(wideModalOpen && diffResult && forkedTrace)}
+        onClose={() => setWideModalOpen(false)}
+        labelledBy="side-by-side-diff-title"
+        className="w-full max-w-5xl"
+      >
+        {diffResult && forkedTrace && (
+          <>
             <div className="flex items-center justify-between border-b border-[#232329] px-5 py-3.5">
               <div>
-                <h3 className="text-sm font-semibold text-zinc-100">
+                <h3 id="side-by-side-diff-title" className="text-sm font-semibold text-zinc-100">
                   Side-by-Side Trace Diff: {trace.name}
                 </h3>
                 <p className="text-[11px] text-zinc-400">
@@ -501,10 +532,11 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
               </div>
               <button
                 type="button"
+                aria-label="Close side-by-side diff dialog"
                 onClick={() => setWideModalOpen(false)}
-                className="rounded-md p-1.5 text-zinc-400 hover:bg-[#1E1E26] hover:text-zinc-100"
+                className="inline-flex h-7 w-7 items-center justify-center rounded-md text-zinc-300 hover:bg-[#1E1E26] hover:text-white"
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4" aria-hidden="true" />
               </button>
             </div>
             <div className="flex-1 overflow-y-auto p-5">{renderDiffBody(true)}</div>
@@ -512,7 +544,7 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
               <button
                 type="button"
                 onClick={() => setWideModalOpen(false)}
-                className="rounded-md border border-[#2A2A33] bg-[#18181E] px-3 py-1.5 text-xs font-medium text-zinc-300"
+                className="rounded-md border border-[#2A2A33] bg-[#18181E] px-3 py-1.5 text-xs font-medium text-zinc-300 hover:text-white"
               >
                 Close
               </button>
@@ -527,9 +559,9 @@ export function ForkDiffPanel({ trace, step, report, onSaveFork }: ForkDiffPanel
                 Open Fork in Main Workspace
               </button>
             </div>
-          </div>
-        </div>
-      )}
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

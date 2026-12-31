@@ -68,109 +68,196 @@ export function TimelineScrubber({
     return map;
   }, [report.findings]);
 
+  // Chapter markers for anomalous steps along the scrubber
+  const anomalyMarkers = useMemo(() => {
+    const maxIdx = Math.max(1, steps.length - 1);
+    return steps
+      .filter((s) => findingBadges.has(s.id))
+      .map((s) => {
+        const badge = findingBadges.get(s.id)!;
+        return {
+          stepId: s.id,
+          index: s.index,
+          name: s.name,
+          pct: (s.index / maxIdx) * 100,
+          critical: badge.critical,
+          label: badge.label,
+        };
+      });
+  }, [steps, findingBadges]);
+
   const activeStep = steps[playheadIndex];
   const playheadPct = activeStep
     ? Math.min(100, ((activeStep.startMs + activeStep.latencyMs) / wallClock) * 100)
     : 0;
 
   return (
-    <div className="flex h-full flex-col bg-[#0A0A0C]">
+    <div className="flex h-full flex-col overflow-hidden bg-[#0A0A0C]">
       {/* Scrubber Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#232329] bg-[#101014] px-4 py-2.5">
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={onResetReplay}
-            title="Reset replay"
-            className="rounded-md border border-[#232329] bg-[#15151B] p-1.5 text-zinc-400 transition hover:text-zinc-100"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onStepBack}
-            title="Step backward (←)"
-            className="rounded-md border border-[#232329] bg-[#15151B] p-1.5 text-zinc-400 transition hover:text-zinc-100"
-          >
-            <SkipBack className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={onTogglePlay}
-            className="flex items-center gap-1.5 rounded-md bg-cyan-500 px-3 py-1.5 text-xs font-semibold text-[#0A0A0C] transition hover:bg-cyan-400"
-          >
-            {isPlaying ? <Pause className="h-3.5 w-3.5" /> : <Play className="h-3.5 w-3.5" />}
-            {isPlaying ? 'Pause' : 'Play'}
-          </button>
-          <button
-            type="button"
-            onClick={onStepForward}
-            title="Step forward (→)"
-            className="rounded-md border border-[#232329] bg-[#15151B] p-1.5 text-zinc-400 transition hover:text-zinc-100"
-          >
-            <SkipForward className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        {/* Range Scrubber */}
-        <div className="flex min-w-[200px] flex-1 items-center gap-3">
-          <span className="font-mono-code text-[11px] text-zinc-400">
-            #{playheadIndex + 1}/{steps.length}
-          </span>
-          <input
-            type="range"
-            min={0}
-            max={Math.max(0, steps.length - 1)}
-            value={playheadIndex}
-            onChange={(e) => onScrub(Number(e.target.value))}
-            className="h-1.5 flex-1 cursor-pointer appearance-none rounded-lg bg-[#232329] accent-cyan-400"
-          />
-          <span className="font-mono-code text-[11px] text-zinc-400">
-            {activeStep ? `${activeStep.startMs + activeStep.latencyMs}ms` : '0ms'} /{' '}
-            {wallClock}ms
-          </span>
-        </div>
-
-        {/* Speed Controls */}
-        <div className="flex items-center gap-1 rounded-md border border-[#232329] bg-[#141419] p-0.5">
-          {[0.5, 1, 2, 4].map((s) => (
+      <div className="flex flex-col gap-2.5 border-b border-[#232329] bg-[#101014] px-3.5 py-2.5">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          {/* Transport controls */}
+          <div className="flex items-center gap-1.5">
             <button
-              key={s}
               type="button"
-              onClick={() => onChangeSpeed(s)}
-              className={`rounded px-2 py-0.5 font-mono-code text-[10px] font-medium transition ${
-                speed === s
-                  ? 'bg-[#23232C] text-cyan-300'
-                  : 'text-zinc-500 hover:text-zinc-200'
-              }`}
+              onClick={onResetReplay}
+              title="Reset replay"
+              aria-label="Reset replay to step 1"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#15151B] text-zinc-300 transition hover:border-[#32323B] hover:text-white"
             >
-              {s}x
+              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={onStepBack}
+              title="Step backward (←)"
+              aria-label="Step backward"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#15151B] text-zinc-300 transition hover:border-[#32323B] hover:text-white"
+            >
+              <SkipBack className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={onTogglePlay}
+              aria-pressed={isPlaying}
+              className="flex h-7 items-center gap-1.5 rounded-md bg-cyan-500 px-3 text-xs font-semibold text-[#0A0A0C] transition hover:bg-cyan-400"
+            >
+              {isPlaying ? (
+                <Pause className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Play className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{isPlaying ? 'Pause' : 'Play'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={onStepForward}
+              title="Step forward (→)"
+              aria-label="Step forward"
+              className="inline-flex h-7 w-7 items-center justify-center rounded-md border border-[#232329] bg-[#15151B] text-zinc-300 transition hover:border-[#32323B] hover:text-white"
+            >
+              <SkipForward className="h-3.5 w-3.5" aria-hidden="true" />
+            </button>
+          </div>
+
+          {/* Timing Readout (non-wrapping) */}
+          <div
+            className="flex shrink-0 items-center gap-2 whitespace-nowrap font-mono-code text-[11px] text-zinc-300"
+            aria-live="polite"
+          >
+            <span className="rounded border border-[#232329] bg-[#15151B] px-1.5 py-0.5 text-[10.5px] font-semibold text-cyan-300">
+              #{playheadIndex + 1}/{steps.length}
+            </span>
+            <span className="text-zinc-200">
+              {activeStep ? `${activeStep.startMs + activeStep.latencyMs}ms` : '0ms'}
+              <span className="text-zinc-500"> / {wallClock}ms</span>
+            </span>
+          </div>
+
+          {/* Transport Speed Selector */}
+          <div
+            role="group"
+            aria-label="Replay speed"
+            className="flex shrink-0 items-center gap-0.5 rounded-md border border-[#232329] bg-[#141419] p-0.5"
+          >
+            {[0.5, 1, 2, 4].map((s) => (
+              <button
+                key={s}
+                type="button"
+                aria-pressed={speed === s}
+                onClick={() => onChangeSpeed(s)}
+                className={`min-h-6 rounded px-2 py-0.5 font-mono-code text-[10px] font-medium whitespace-nowrap transition ${
+                  speed === s
+                    ? 'bg-[#23232C] text-cyan-300'
+                    : 'text-zinc-400 hover:text-zinc-100'
+                }`}
+              >
+                {s}×
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Range Scrubber + Anomaly Chapter Markers */}
+        <div className="space-y-1.5">
+          <div className="relative flex items-center">
+            <input
+              type="range"
+              aria-label="Timeline step scrubber"
+              min={0}
+              max={Math.max(0, steps.length - 1)}
+              value={playheadIndex}
+              onChange={(e) => onScrub(Number(e.target.value))}
+              className="h-1.5 w-full cursor-pointer appearance-none rounded-lg bg-[#232329] accent-cyan-400"
+            />
+            {anomalyMarkers.map((marker) => (
+              <button
+                key={marker.stepId}
+                type="button"
+                title={`Jump to alert #${marker.index + 1} (${marker.label}: ${marker.name})`}
+                aria-label={`Jump to alert step ${marker.index + 1}: ${marker.label}`}
+                aria-pressed={playheadIndex === marker.index}
+                onClick={() => onScrub(marker.index)}
+                style={{ left: `calc(${marker.pct}% - 6px)` }}
+                className="group absolute -top-2 flex h-5 w-3 items-center justify-center rounded-sm"
+              >
+                <span
+                  className={`block h-3.5 w-1.5 rounded-sm transition group-hover:scale-125 ${
+                    marker.critical ? 'bg-rose-500' : 'bg-amber-400'
+                  } ${playheadIndex === marker.index ? 'ring-1 ring-white' : 'opacity-85'}`}
+                />
+              </button>
+            ))}
+          </div>
+
+          {anomalyMarkers.length > 0 && (
+            <div className="flex flex-wrap items-center gap-1">
+              <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-400">
+                Alerts:
+              </span>
+              {anomalyMarkers.slice(0, 6).map((m) => (
+                <button
+                  key={`chip-${m.stepId}`}
+                  type="button"
+                  aria-pressed={playheadIndex === m.index}
+                  onClick={() => onScrub(m.index)}
+                  className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded border px-1.5 py-0.5 font-mono-code text-[10px] font-medium transition ${
+                    playheadIndex === m.index
+                      ? m.critical
+                        ? 'border-rose-400 bg-rose-500/25 text-rose-100'
+                        : 'border-amber-400 bg-amber-500/25 text-amber-100'
+                      : m.critical
+                        ? 'border-rose-500/35 bg-rose-500/10 text-rose-300 hover:bg-rose-500/20'
+                        : 'border-amber-500/35 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20'
+                  }`}
+                >
+                  #{m.index + 1} {m.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
       </div>
 
-      {/* Column Headers */}
-      <div className="grid grid-cols-[minmax(220px,1.2fr)_minmax(240px,2fr)_72px_76px] items-center gap-3 border-b border-[#232329] bg-[#0D0D11] px-4 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-        <div>Step / Operation</div>
-        <div className="flex items-center justify-between font-mono-code">
+      {/* Column Headers (responsive fit: hides Tokens on < sm to avoid 390px clip) */}
+      <div className="grid grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_56px] items-center gap-2.5 border-b border-[#232329] bg-[#0D0D11] px-3.5 py-2 text-[10px] font-semibold uppercase tracking-wider text-zinc-400 sm:grid-cols-[minmax(140px,1.2fr)_minmax(120px,1.7fr)_58px_60px]">
+        <div className="min-w-0 truncate">Step</div>
+        <div className="flex min-w-0 items-center justify-between font-mono-code text-[10px]">
           <span>0ms</span>
-          <span>{Math.round(wallClock * 0.25)}ms</span>
-          <span>{Math.round(wallClock * 0.5)}ms</span>
-          <span>{Math.round(wallClock * 0.75)}ms</span>
+          <span className="hidden sm:inline">{Math.round(wallClock * 0.5)}ms</span>
           <span>{wallClock}ms</span>
         </div>
-        <div className="text-right">Latency</div>
-        <div className="text-right">Tokens</div>
+        <div className="whitespace-nowrap text-right">Latency</div>
+        <div className="hidden whitespace-nowrap text-right sm:block">Tokens</div>
       </div>
 
       {/* Waterfall Rows */}
-      <div className="relative flex-1 overflow-y-auto divide-y divide-[#1A1A20]">
+      <div className="relative flex-1 overflow-y-auto overflow-x-hidden divide-y divide-[#1A1A20]">
         {steps.map((step) => {
           const isSelected = step.id === selectedStepId;
           const isReached = step.index <= playheadIndex;
           const leftPct = Math.max(0, Math.min(98, (step.startMs / wallClock) * 100));
-          const widthPct = Math.max(1.5, Math.min(100 - leftPct, (step.latencyMs / wallClock) * 100));
+          const widthPct = Math.max(2, Math.min(100 - leftPct, (step.latencyMs / wallClock) * 100));
           const badge = findingBadges.get(step.id);
           const barClass = badge?.critical ? 'bg-rose-500' : BAR_COLORS[step.type];
 
@@ -178,78 +265,78 @@ export function TimelineScrubber({
             <button
               key={step.id}
               type="button"
+              aria-pressed={isSelected}
               onClick={() => onSelectStep(step.id, true)}
-              className={`grid w-full grid-cols-[minmax(220px,1.2fr)_minmax(240px,2fr)_72px_76px] items-center gap-3 px-4 py-2.5 text-left transition ${
+              className={`grid w-full grid-cols-[minmax(0,1.3fr)_minmax(0,1.6fr)_56px] items-center gap-2.5 px-3.5 py-2.5 text-left transition sm:grid-cols-[minmax(140px,1.2fr)_minmax(120px,1.7fr)_58px_60px] ${
                 isSelected
                   ? 'bg-[#171A23]'
                   : badge?.critical
                     ? 'bg-rose-500/[0.04] hover:bg-rose-500/[0.09]'
                     : 'hover:bg-[#141419]'
-              } ${isReached ? 'opacity-100' : 'opacity-40'}`}
+              } ${isReached ? 'opacity-100' : 'opacity-45'}`}
             >
               {/* Name */}
-              <div className="flex min-w-0 items-center gap-2">
-                <span className="font-mono-code w-6 shrink-0 text-[10px] text-zinc-500">
+              <div className="flex min-w-0 items-center gap-1.5">
+                <span className="font-mono-code w-5 shrink-0 text-[10px] text-zinc-400">
                   #{step.index + 1}
                 </span>
                 <div className="min-w-0 flex-1">
-                  <div className="flex items-center gap-1.5">
-                    <span className="truncate font-mono-code text-[11.5px] font-medium text-zinc-100">
+                  <div className="flex min-w-0 items-center gap-1">
+                    <span className="truncate font-mono-code text-[11px] font-medium text-zinc-100">
                       {step.name}
                     </span>
                     {badge && (
                       <span
-                        className={`inline-flex shrink-0 items-center gap-0.5 rounded px-1 py-0.2 font-mono-code text-[9px] font-semibold ${
+                        title={badge.label}
+                        aria-label={badge.label}
+                        className={`inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap rounded px-1 py-px font-mono-code text-[10px] font-semibold ${
                           badge.critical
                             ? 'bg-rose-500/20 text-rose-300'
                             : 'bg-amber-500/20 text-amber-300'
                         }`}
                       >
                         {badge.critical ? (
-                          <ShieldAlert className="h-2.5 w-2.5" />
+                          <ShieldAlert className="h-2.5 w-2.5" aria-hidden="true" />
                         ) : (
-                          <AlertTriangle className="h-2.5 w-2.5" />
+                          <AlertTriangle className="h-2.5 w-2.5" aria-hidden="true" />
                         )}
-                        {badge.label}
+                        <span className="hidden xl:inline">{badge.label}</span>
                       </span>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 text-[9.5px] text-zinc-500">
-                    <span>{step.type.replace('_', ' ')}</span>
-                    {step.agentId && <span>· {step.agentId}</span>}
+                  <div className="truncate text-[10px] text-zinc-400">
+                    {step.type.replace('_', ' ')}
+                    {step.agentId ? ` · ${step.agentId}` : ''}
                   </div>
                 </div>
               </div>
 
               {/* Waterfall Bar */}
-              <div className="relative h-5 rounded bg-[#14141A]">
-                {/* Gridlines */}
+              <div className="relative h-5 min-w-0 rounded bg-[#14141A]">
                 <div className="pointer-events-none absolute inset-0 flex justify-evenly">
                   <div className="w-px bg-[#232329]/70" />
                   <div className="w-px bg-[#232329]/70" />
                   <div className="w-px bg-[#232329]/70" />
                 </div>
-                {/* Playhead line */}
                 <div
                   style={{ left: `${playheadPct}%` }}
-                  className="pointer-events-none absolute inset-y-0 z-10 w-px bg-cyan-400/70"
+                  className="pointer-events-none absolute inset-y-0 z-10 w-px bg-cyan-400/75"
                 />
-                {/* Latency span */}
                 <div
                   style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
                   className={`absolute top-1 bottom-1 rounded-sm ${barClass} ${
-                    isSelected ? 'ring-1 ring-white/50' : ''
+                    isSelected ? 'ring-1 ring-white/60' : ''
                   }`}
                 />
               </div>
 
               {/* Latency */}
-              <div className="font-mono-code text-right text-[11px] text-zinc-300">
+              <div className="whitespace-nowrap text-right font-mono-code text-[10.5px] text-zinc-200">
                 {step.latencyMs}ms
               </div>
 
               {/* Tokens */}
-              <div className="font-mono-code text-right text-[11px] text-zinc-400">
+              <div className="hidden whitespace-nowrap text-right font-mono-code text-[10.5px] text-zinc-300 sm:block">
                 {step.tokens.total.toLocaleString()}
               </div>
             </button>
